@@ -446,8 +446,8 @@ body{font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;backgr
         <div class="form-group"><label>额定制冷量 Q₀ <span class="unit">kW</span></label><input type="number" id="chiller_q" value="1160" oninput="chillerCopAuto()"><small>铭牌制冷量；示例铭牌 1160 kW</small></div>
         <div class="form-group"><label>原机组输入功率 P₁ <span class="unit">kW</span></label><input type="number" id="chiller_p1" value="560" oninput="chillerCopAuto()"><small>铭牌电机功率或实测输入功率；示例 560 kW</small></div>
         <div class="form-group"><label>原机组 COP₁ <span class="unit"></span></label><input type="number" id="chiller_cop1" value="2.07" step="0.01" oninput="chillerCopManual()"><small id="chiller_cop1_tip">按 Q₀ ÷ P₁ 自动计算，可手改（实测优先）</small></div>
-        <div class="form-group"><label>乙二醇出水温度 <span class="unit">℃</span></label><input type="number" id="chiller_tout" value="-15" step="0.5"><small>空调冷水机组按 7℃ 填；仅作工况记录</small></div>
-        <div class="form-group"><label>冷却水进水温度 <span class="unit">℃</span></label><input type="number" id="chiller_tcool" value="30" step="0.5"><small>示例铭牌 30℃；仅作工况记录</small></div>
+        <div class="form-group"><label>乙二醇出水温度 <span class="unit">℃</span></label><input type="number" id="chiller_tout" value="-15" step="0.5" oninput="chillerLimitHint()"><small>空调冷水机组按 7℃ 填；用于校核 COP 的物理上限</small></div>
+        <div class="form-group"><label>冷却水进水温度 <span class="unit">℃</span></label><input type="number" id="chiller_tcool" value="30" step="0.5" oninput="chillerLimitHint()"><small>示例铭牌 30℃；用于校核 COP 的物理上限</small></div>
       </div>
       <div class="note">COP 两种口径都能填：① 铭牌制冷量 ÷ 铭牌电机功率（示例 1160÷560≈2.07，未计衰减，偏乐观）；② 现场实测（冷量计 + 电表，按 GB/T 28750 / IPMVP Option B，连续测 2~4 周覆盖典型负荷）。2005 年的老机结垢、缺冷媒后实测常见 1.7~1.8。<b>节能率要落在实测基线上</b>，拿铭牌值当基数，后期结算容易起争议。</div>
     </div>
@@ -463,7 +463,7 @@ body{font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;backgr
             <option value="custom">自定义 COP</option>
           </select>
         </div>
-        <div class="form-group"><label>改造后 COP₂ <span class="unit"></span></label><input type="number" id="chiller_cop2" value="2.75" step="0.01"><small id="chiller_cop2_tip">同工况参考：双级+经济器变频螺杆 2.6~2.9；磁悬浮离心（-15℃）2.9~3.2</small></div>
+        <div class="form-group"><label>改造后 COP₂ <span class="unit"></span></label><input type="number" id="chiller_cop2" value="2.75" step="0.01"><small id="chiller_cop2_tip">同工况参考：双级+经济器变频螺杆 2.6~2.9；磁悬浮离心（-15℃）2.9~3.2</small><small id="chiller_limit" style="display:block;color:#b45309;margin-top:4px"></small></div>
         <div class="form-group"><label>年均负荷率 <span class="unit">%</span></label><input type="number" id="chiller_load" value="75" step="5"><small>按全年冷量折算；只影响绝对量，不影响节电率</small></div>
         <div class="form-group"><label>年运行小时 <span class="unit">h</span></label><input type="number" id="chiller_hours" value="6000"></div>
         <div class="form-group"><label>电价 <span class="unit">元/kWh</span></label><input type="number" id="chiller_price" value="0.65" step="0.01"></div>
@@ -3192,6 +3192,28 @@ function chillerKindChange() {
   var tcool = document.getElementById('chiller_tcool');
   if (kind === 'glycol') { tout.value = '-15'; tcool.value = '30'; }
   else if (kind === 'water') { tout.value = '7'; tcool.value = '32'; }
+  chillerLimitHint();
+}
+
+// 本工况卡诺极限（取蒸发/冷凝各 5K 传热温差）：COPc = T_evap / (T_cond − T_evap)，绝对温度 K。
+// 现实机组一般为卡诺值的 55%~70%；超过卡诺值即违反热力学第二定律。
+function chillerCarnot() {
+  var tout = parseFloat(document.getElementById('chiller_tout').value);
+  var tcool = parseFloat(document.getElementById('chiller_tcool').value);
+  if (isNaN(tout) || isNaN(tcool)) return 0;
+  var te = tout - 5 + 273.15;
+  var tc = tcool + 5 + 273.15;
+  if (tc <= te) return 0;
+  return te / (tc - te);
+}
+
+function chillerLimitHint() {
+  var el = document.getElementById('chiller_limit');
+  if (!el) return;
+  var c = chillerCarnot();
+  if (!c) { el.textContent = ''; return; }
+  el.textContent = '本工况卡诺极限 ≈ ' + c.toFixed(1) + '，现实机组上限 ≈ ' + (c * 0.7).toFixed(1) +
+    '（55%~70% 卡诺值）；COP 高于 ' + c.toFixed(1) + ' 在物理上不可能。';
 }
 
 function calcChiller() {
@@ -3211,6 +3233,15 @@ function calcChiller() {
   if (!q || !cop1 || !cop2 || !hours) { showToast('请填写制冷量、COP 与年运行小时'); return; }
   if (!load || load > 100) { showToast('年均负荷率需在 0~100% 之间'); return; }
   if (cop2 <= cop1) { showToast('改造后 COP 需高于原机组 COP（否则无节电空间）'); return; }
+  var warn = '';
+  var carnot = chillerCarnot();
+  if (carnot > 0 && cop2 >= carnot) {
+    showToast('COP₂ 超过本工况卡诺极限（≈' + carnot.toFixed(1) + '），物理上不可能，请核对工况与 COP 口径');
+    return;
+  }
+  if (carnot > 0 && cop2 > carnot * 0.72) {
+    warn = 'COP₂ 已达本工况卡诺值的 ' + (cop2 / carnot * 100).toFixed(0) + '%，请确认是不是空调工况或部分负荷 IPLV 口径';
+  }
 
   var coolKwh = q * (load / 100) * hours;          // 年供冷量 kWh(冷)
   var e1 = coolKwh / cop1;                          // 原机组年耗电 kWh
@@ -3235,6 +3266,7 @@ function calcChiller() {
     tr('原机组输入功率 P₁', (p1 ? p1.toFixed(0) + ' kW' : '—')) +
     tr('原机组 COP₁', cop1.toFixed(2) + (p1 ? '（铭牌口径 Q₀÷P₁）' : '')) +
     tr('改造后 COP₂', cop2.toFixed(2)) +
+    (carnot > 0 ? tr('本工况卡诺极限', '≈ ' + carnot.toFixed(1) + '（COP₂ 为卡诺值的 ' + (cop2 / carnot * 100).toFixed(0) + '%）') : '') +
     tr('年均负荷率', load.toFixed(0) + ' %') +
     tr('年供冷量', (coolKwh / 10000).toFixed(1) + ' 万kWh(冷)') +
     tr('原机组年耗电', (e1 / 10000).toFixed(1) + ' 万kWh') +
@@ -3248,7 +3280,7 @@ function calcChiller() {
     tr('静态投资回收期', (payback > 0 ? payback.toFixed(1) + ' 年' : '—'));
 
   document.getElementById('chiller-results').classList.add('show');
-  showToast('✅ 制冷机组节能测算完成');
+  showToast(warn ? '⚠️ ' + warn : '✅ 制冷机组节能测算完成');
 }
 
 
@@ -3258,6 +3290,7 @@ window.addEventListener('DOMContentLoaded', function() {
   initNav();
   // 初始化柱塞泵电机功率
   updatePlungerMotorPower();
+  if (typeof chillerLimitHint === 'function') chillerLimitHint();
 });
 </script>
   <!-- ==================== GEO 可见内容区（新增，纯展示，不含脚本） ==================== -->
